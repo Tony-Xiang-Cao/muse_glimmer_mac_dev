@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Glimmer</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script>
+    try {
+      const t = JSON.parse(localStorage.getItem("glimmer.settings") || "{}").theme || "system";
+      document.documentElement.dataset.theme = t === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : t;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+<div id="app" class="app">
+  <aside id="sidebar" class="sidebar" aria-label="Chats">
+    <div class="sb-top">
+      <div class="brand"><img src="/static/icon.svg" alt="" class="brand-mark">Glimmer</div>
+      <button class="icon-btn" id="collapseSidebar" title="Hide sidebar" aria-label="Hide sidebar">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+      </button>
+    </div>
+    <button class="new-chat" id="newChat" type="button">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span><kbd>⇧⌘O</kbd>
+    </button>
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg>
+      <input id="search" type="search" placeholder="Search chats" autocomplete="off">
+    </div>
+    <div class="sb-label">Recents</div>
+    <nav id="chatList" class="chat-list"></nav>
+    <div class="sb-bottom">
+      <div class="mem-wrap">
+        <button id="memCard" class="mem-card" type="button" title="Memory details">
+          <div class="mem-row"><span>Memory</span><span id="memText">–</span></div>
+          <div class="mem-bar"><div id="memFill"></div></div>
+        </button>
+        <button id="memPop" class="mem-pop" type="button" title="Float a memory monitor above all windows (⌥⌘M)" aria-label="Float the memory monitor">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11" width="7" height="6" rx="1.2"/></svg>
+        </button>
+      </div>
+      <button id="openSettings" class="sb-link" type="button">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        Settings
+      </button>
+    </div>
+  </aside>
+
+  <main id="main" class="main is-empty">
+    <header class="topbar">
+      <button class="icon-btn" id="expandSidebar" title="Show sidebar" aria-label="Show sidebar">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+      </button>
+      <button id="engineBtn" class="engine-btn" type="button" aria-haspopup="dialog">
+        <span id="engineDot" class="dot"></span>
+        <span class="engine-name">Glimmer 1.5 <span id="engineTitle" class="muted">…</span></span>
+        <svg class="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div id="engineStatus" class="engine-status"></div>
+      <div class="spacer"></div>
+      <button class="icon-btn" id="nerdBtn" title="Stats for nerds (⌥⌘N)" aria-label="Stats for nerds" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      </button>
+      <button class="icon-btn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme">
+        <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </header>
+    <aside id="nerds" class="nerds" hidden aria-label="Stats for nerds">
+      <div class="nerds-head"><span>Stats for nerds</span><span class="spacer"></span>
+        <button type="button" class="icon-btn" data-pop="1" title="Float a memory monitor above all windows (⌥⌘M)" aria-label="Float the memory monitor">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11" width="7" height="6" rx="1.2"/></svg></button>
+        <button type="button" class="icon-btn" id="nerdsClose" title="Close (⌥⌘N)" aria-label="Close stats">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div id="nerdsBody" class="nerds-body"><div class="nr"><span class="k">…</span><span class="v">Reading sensors</span></div></div>
+    </aside>
+
+    <section id="thread" class="thread">
+      <div id="empty" class="empty">
+        <img src="/static/icon.svg" alt="" class="empty-mark">
+        <h1 id="greeting">Good evening</h1>
+        <p class="empty-sub">Muse Glimmer 1.5 · 30B, running entirely on this Mac.</p>
+      </div>
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <button id="toBottom" class="to-bottom" type="button" aria-label="Scroll to latest">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+      </button>
+    </section>
+
+    <footer class="composer-wrap">
+      <form id="composer" class="composer" autocomplete="off">
+        <div id="attachments" class="attachments"></div>
+        <textarea id="input" rows="1" placeholder="How can I help you today?" aria-label="Message"></textarea>
+        <div class="composer-row">
+          <button type="button" id="attachBtn" class="icon-btn" title="Attach images" aria-label="Attach images">
+            <svg viewBox="0 0 24 24"><path d="m21.4 11.1-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>
+          </button>
+          <input type="file" id="fileInput" accept="image/*" multiple hidden>
+          <div class="effort">
+            <button type="button" id="effortBtn" class="pill" aria-haspopup="menu">
+              <svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+              <span id="effortLabel">Thinking · Low</span>
+            </button>
+            <div id="effortMenu" class="menu" role="menu" hidden></div>
+          </div>
+          <div class="spacer"></div>
+          <span id="ctxHint" class="ctx-hint"></span>
+          <button type="submit" id="sendBtn" class="send-btn" aria-label="Send" disabled>
+            <svg class="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            <svg class="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+          </button>
+        </div>
+      </form>
+      <div id="suggestions" class="suggestions"></div>
+      <p class="fineprint">Runs locally · nothing leaves your Mac · Glimmer can make mistakes.</p>
+    </footer>
+  </main>
+</div>
+
+<div id="enginePanel" class="popover" hidden>
+  <div class="pop-head">
+    <div><strong>Engine</strong><div class="muted small" id="engineHint">One model runs at a time; switching takes ~20 s.</div></div>
+  </div>
+  <div id="profileList" class="profile-list"></div>
+  <div id="adapterRow" class="adapter-row" hidden>
+    <label for="adapterSelect">Fine-tuned adapter</label>
+    <select id="adapterSelect"></select>
+  </div>
+  <div class="pop-foot">
+    <span class="muted small">OpenAI-compatible API for other apps: <code id="apiBase"></code></span>
+    <button type="button" id="unloadBtn" class="btn ghost small-btn" title="Stop the engine and give its memory back to macOS">Unload model</button>
+  </div>
+</div>
+
+<dialog id="settings" class="modal">
+  <form method="dialog" class="modal-body" id="settingsForm">
+    <div class="modal-head"><h2>Settings</h2><button class="icon-btn" value="close" aria-label="Close">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <label class="field"><span>System prompt</span>
+      <textarea id="sysPrompt" rows="4" placeholder="e.g. You are a concise senior engineer. Answer with code first."></textarea></label>
+    <div class="grid2">
+      <label class="field"><span>Temperature <b id="tempVal"></b></span><input id="temp" type="range" min="0" max="2" step="0.05"></label>
+      <label class="field"><span>Top-p <b id="topPVal"></b></span><input id="topP" type="range" min="0.05" max="1" step="0.05"></label>
+      <label class="field"><span>Top-k</span><input id="topK" type="number" min="0" max="500"></label>
+      <label class="field"><span>Max reply tokens</span><input id="maxTok" type="number" min="64" max="65536" step="64"></label>
+    </div>
+    <label class="check"><input id="showThinking" type="checkbox"> Expand the model's thinking while it streams</label>
+    <label class="field"><span>Theme</span>
+      <select id="themeSel"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <div class="modal-foot">
+      <button type="button" id="resetSettings" class="btn ghost">Reset to recommended</button>
+      <button value="close" class="btn">Done</button>
+    </div>
+    <p class="muted small" id="aboutLine"></p>
+  </form>
+</dialog>
+
+<dialog id="memDialog" class="modal">
+  <form method="dialog" class="modal-body">
+    <div class="modal-head"><h2>Memory</h2><button class="icon-btn" value="close" aria-label="Close">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="memDetails" class="mem-details">Loading…</div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="dropzone" class="dropzone" hidden><div>Drop images to attach</div></div>
+
+<script src="/static/markdown.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

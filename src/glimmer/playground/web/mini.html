@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory · Glimmer</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+<script>
+  try {
+    const t = JSON.parse(localStorage.getItem("glimmer.settings") || "{}").theme || "system";
+    const dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  } catch { /* defaults to light */ }
+</script>
+<style>
+  body.mini { overflow: hidden; font: 12px/1.45 var(--sans); background: var(--bg); }
+  .mm { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 6px; height: 100vh; }
+  .mm-top { display: flex; align-items: baseline; gap: 6px; }
+  .mm-free { font: 600 30px/1 var(--sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .mm-label { color: var(--muted); font-size: 12.5px; }
+  .mm-state { margin-left: auto; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .mm-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--surface-2); }
+  .mm-bar i { display: block; height: 100%; transition: width .5s; }
+  .seg-wired { background: var(--accent); } .seg-app { background: color-mix(in srgb, var(--accent) 45%, var(--surface-2)); }
+  .seg-cmp { background: var(--warn); }
+  .mm-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font: 11px/1.4 var(--mono); }
+  .mm-legend b { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+  .mm-spark { width: 100%; height: 28px; flex: none; }
+  .mm-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  .mm-spark line { stroke: var(--border-strong); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+  .mm-foot { color: var(--muted); font: 11px/1.45 var(--mono); }
+  .mm-foot .swap { color: var(--warn); font-weight: 600; }
+  .mm-apps { color: var(--faint); font: 11px/1.45 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mm-off { color: var(--muted); padding-top: 30px; text-align: center; }
+</style>
+</head>
+<body class="mini">
+  <main class="mm" id="mm" aria-live="polite">
+    <div class="mm-off">Connecting to Glimmer…</div>
+  </main>
+  <script src="/static/mini.js"></script>
+</body>
+</html>

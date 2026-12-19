@@ -1,0 +1,22 @@
+# Model files, environments and build output (large or specific to this Mac)
+models/
+third_party/
+.venv/
+macos/build/
+*.gguf
+*.safetensors
+
+# Produced by running Glimmer
+logs/
+adapters/
+data/
+reports/
+outputs/
+
+# Python and macOS
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local tool state
+.claude/

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Glimmer: run and fine-tune Muse Glimmer 1.5 on your Mac.   ./glimmer help
+set -euo pipefail
+src="${BASH_SOURCE[0]}"
+while [[ -L "$src" ]]; do                       # follow symlinks (e.g. ln -s "$PWD/glimmer" /usr/local/bin/)
+  dir="$(cd -P "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
+done
+ROOT="$(cd -P "$(dirname "$src")" && pwd)"
+
+case "${1:-help}" in
+  setup) shift; exec "$ROOT/scripts/setup.sh" "$@" ;;
+  help|-h|--help) set -- --help ;;
+esac
+if [[ ! -x "$ROOT/.venv/bin/python" ]]; then
+  echo "Glimmer isn't installed yet. Run:  ./glimmer setup" >&2
+  exit 1
+fi
+PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" exec "$ROOT/.venv/bin/python" -m glimmer "$@"
