@@ -25,6 +25,32 @@ note() { printf '    %s\n' "$*"; }
 die() { printf '\n%s%s%s\n' "$R" "$*" "$X" >&2; exit 1; }
 started=$(date +%s)
 
+# Model files (the same names as src/glimmer/paths.py)
+G=models/Muse-Glimmer-1.5-30B-GGUF
+GGUF_MODEL=$G/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+GGUF_DRAFT=$G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+GGUF_MMPROJ=$G/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf
+INT4=models/Muse-Glimmer-1.5-30B-INT4
+MLX=models/Muse-Glimmer-1.5-30B-MLX-4bit
+
+# Disk space in GB (rounded up) for the model files this run still has to download or convert; 0 when all are here.
+missing_model_gb() {
+  local gb=0 n=0 f
+  if [[ $MODE == full ]]; then
+    [[ -f $GGUF_MODEL ]] || gb=$(( gb + 15 ))
+    [[ -f $GGUF_DRAFT ]] || gb=$(( gb + 2 ))
+    [[ -f $GGUF_MMPROJ ]] || gb=$(( gb + 2 ))
+  fi
+  if [[ ! -f $MLX/config.json ]]; then
+    for f in "$INT4"/model-0000{1,2,3}-of-00004.safetensors; do
+      if [[ -f $f ]]; then n=$(( n + 1 )); fi
+    done
+    (( n == 3 )) || gb=$(( gb + 14 ))      # Meta's INT4 weights, the input to the conversion
+    gb=$(( gb + 14 ))                       # the converted MLX model
+  fi
+  echo "$gb"
+}
+
 # ------------------------------------------------------------------------------------------------ the Mac
 step "Checking this Mac"
 [[ "$(uname -s)" == Darwin ]] || die "Glimmer runs on macOS."
@@ -35,10 +61,15 @@ if (( ram < 24 )); then
   note "! The 30B model needs 24 GB of memory or more. Setup continues, but the model will not fit in ${ram} GB."
 fi
 if (( MODELS )); then
-  need=$([[ $MODE == mlx ]] && echo 30 || echo 50)
+  need=$(missing_model_gb)
   free=$(df -g "$ROOT" | awk 'NR==2 {print $4}')
-  (( free >= need )) || die "Only ${free} GB free on this disk; setup needs about ${need} GB. Free some space and run it again."
-  note "${free} GB free disk (needs ~${need} GB)"
+  if (( need == 0 )); then
+    note "${free} GB free disk; the model files are already here"
+  else
+    need=$(( need + 3 ))                     # headroom while files download
+    (( free >= need )) || die "Only ${free} GB free on this disk; the model files still to download need about ${need} GB. Free some space and run it again."
+    note "${free} GB free disk (the missing model files need ~${need} GB)"
+  fi
 fi
 if ! xcode-select -p >/dev/null 2>&1; then
   xcode-select --install >/dev/null 2>&1 || true
@@ -79,21 +110,20 @@ fi
 # ------------------------------------------------------------------------------------------------ models
 if (( MODELS )); then
   step "Model files from Hugging Face (meta-models, Apache-2.0; resumes if interrupted)"
-  G=models/Muse-Glimmer-1.5-30B-GGUF
   if [[ $MODE == full ]]; then
-    if [[ -f $G/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf && -f $G/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf && -f $G/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf ]]; then
+    if [[ -f $GGUF_MODEL && -f $GGUF_DRAFT && -f $GGUF_MMPROJ ]]; then
       note "GGUF files present"
     else
       scripts/download_models.sh gguf
     fi
   fi
-  if [[ -f models/Muse-Glimmer-1.5-30B-MLX-4bit/config.json ]]; then
+  if [[ -f $MLX/config.json ]]; then
     note "MLX model present"
   else
     scripts/download_models.sh int4
     step "Converting Meta's INT4 weights to MLX (keeps the exact 4-bit codes, about a minute)"
     .venv/bin/python scripts/convert_int4_to_mlx.py
-    note "Tip: models/Muse-Glimmer-1.5-30B-INT4 (13 GB) is only needed to convert again; you can delete it."
+    note "Tip: $INT4 (13 GB) is only needed to convert again; you can delete it."
   fi
 fi
 

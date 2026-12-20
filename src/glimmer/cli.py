@@ -195,6 +195,10 @@ def cmd_serve(args) -> int:
         sys.exit("LoRA adapters run on the MLX engine: add --engine mlx")
     if args.host not in ("127.0.0.1", "localhost"):
         print(yellow(f"! Listening on {args.host}: anyone on your network can use this model."))
+    try:
+        engines.refuse_while_training()
+    except RuntimeError as e:
+        sys.exit(str(e))
     engines.kill_stale_engine()
     cmd = engines.command(profile, args.port, adapter, ctx=args.ctx, host=args.host)
     print(bold(f"{profile.title}") + f"  ·  OpenAI-compatible API at http://{args.host}:{args.port}/v1")
@@ -376,6 +380,27 @@ def cmd_chat(args) -> int:
 DEFAULT_CONFIG = paths.FINETUNE / "sft_1k.yaml"
 
 
+def _train_in_background(cmd: list, name: str) -> int:
+    """Long runs: train detached from this terminal, keep the Mac awake until training exits, log to logs/."""
+    if engines.training_pid():
+        sys.exit(f"Fine-tuning is already running (process {engines.training_pid()}).")
+    paths.LOGS.mkdir(exist_ok=True)
+    log = paths.LOGS / f"finetune-{name}-{time.strftime('%Y%m%d-%H%M')}.log"
+    with open(log, "w") as f:
+        f.write("$ " + " ".join(str(c) for c in cmd) + "\n")
+        f.flush()
+        proc = subprocess.Popen([str(c) for c in cmd], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                cwd=paths.ROOT, env=engines.engine_env(), start_new_session=True)
+    subprocess.Popen(["caffeinate", "-ims", "-w", str(proc.pid)], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    print(bold(f"Training in the background (process {proc.pid}).") +
+          " This Mac stays awake until it finishes: keep it plugged in, with the lid open.")
+    print(f"  follow it:  tail -f {paths.rel(log)}")
+    print(f"  stop it:    kill {proc.pid}   (the checkpoints saved so far are kept)")
+    print(dim("  Chat models can't be loaded while it runs: both need most of this Mac's memory."))
+    return 0
+
+
 def cmd_finetune(args) -> int:
     train = [paths.PYTHON, paths.FINETUNE / "train.py"]
     if args.step == "prepare":
@@ -397,6 +422,8 @@ def cmd_finetune(args) -> int:
         if args.step == "smoke":
             extra = ["--iters", "20", "--steps-per-report", "5", "--steps-per-eval", "20", "--val-batches", "5",
                      "--save-every", "20", "--adapter-path", "adapters/smoke", *extra]
+        if args.background:
+            return _train_in_background([*train, "-c", args.config, *extra], Path(args.config).stem)
         return run([*train, "-c", args.config, *extra], cwd=paths.ROOT, env=engines.engine_env())
     if args.step == "test":
         import yaml
@@ -488,6 +515,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-c", "--config", default=str(DEFAULT_CONFIG))
     p.add_argument("--adapter", help="adapter to evaluate (test, eval)")
     p.add_argument("--base", action="store_true", help="evaluate the model without any adapter (test)")
+    p.add_argument("--background", action="store_true",
+                   help="train: run detached and keep the Mac awake, logging to logs/ (for runs of many hours)")
     p.set_defaults(fn=cmd_finetune, passthrough=True)   # other flags go to mlx_lm.lora / prepare_data.py
 
     p = sub.add_parser("bench", help="measure prompt and generation speed")

@@ -113,6 +113,26 @@ def command(profile: Profile, port: int, adapter: str | None = None, ctx: int | 
 
 
 PIDFILE = paths.APP_HOME / "engine.pid"
+TRAIN_PIDFILE = paths.APP_HOME / "train.pid"         # written by finetune/train.py while it runs
+
+
+def training_pid() -> int | None:
+    """The process id of a fine-tuning run in progress, if there is one."""
+    try:
+        pid = int(TRAIN_PIDFILE.read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return pid if "train.py" in cmd else None
+
+
+def refuse_while_training() -> None:
+    """Fine-tuning and a chat engine each need most of a 24 GB Mac's memory; both at once can freeze or restart it."""
+    pid = training_pid()
+    if pid:
+        raise RuntimeError(f"Fine-tuning is running (process {pid}) and is using most of this Mac's memory, so no "
+                           f"model can be loaded until it finishes. To stop it early: kill {pid} "
+                           "(the checkpoints saved so far are kept).")
 
 
 def engine_env() -> dict:
@@ -185,6 +205,7 @@ class EngineManager:
             raise RuntimeError(f"{profile.title} is not installed ({why}). Run ./glimmer setup")
         if adapter and not profile.adapters:
             raise RuntimeError(f"{profile.title} cannot load LoRA adapters; use the MLX profile")
+        refuse_while_training()
         with self._lock:
             self.stop()
             kill_stale_engine()

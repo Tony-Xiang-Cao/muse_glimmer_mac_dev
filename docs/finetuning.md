@@ -119,10 +119,55 @@ Any `mlx_lm.lora` flag passes through `train`, for example `--iters 2000`, `--le
 
 ### How much fits in 24 GB
 
-The 4-bit model takes about 14 GB. The biggest variable cost is the vocabulary: Glimmer has 202,048 tokens, so
-every position of every sequence produces 202k scores, about 0.8 GB per 1,000 tokens in bfloat16, and training holds
-more than one copy. 1,024-token sequences are comfortable; 2,048 should fit with other apps closed. Watch the
-floating memory monitor while you try longer sequences: if it says *swapping*, lower `--max-seq-length` or close apps.
+The 4-bit model takes 14.8 GB, which leaves about 3 GB for everything a training step needs. `finetune/train.py`
+handles the parts that grow with the length a chunk of positions at a time, and recomputes them in the backward pass
+instead of keeping them: the output layer (202,048 scores per position), the MLP, and the sliding-window attention.
+It also finishes each layer's backward pass, and frees its memory, before starting the next one. What still grows
+with the length is about 13 KB per token for every trained layer, plus a working set of about 1.5 GB at 8,192 tokens.
+Peaks of the full model, predicted by the memory check below:
+
+| Max sequence length | LoRA layers | Peak |
+|---|---|---|
+| 8,192 | 8 (rank 16) | 17.6 GB |
+| 6,144 | 16 | about 17.7 GB |
+| 4,096 | 16 | about 17.0 GB |
+
+Keep the peak under about 18 GB. Past about 19.5 GB training fails, and one such run made a Mac restart.
+
+**Memory check.** Before a long run with new settings, train a cut-down copy of the model for a few steps:
+
+```bash
+GLIMMER_KEEP_LAYERS=12 ./glimmer finetune train -c my.yaml --iters 6 --steps-per-report 1 --adapter-path /tmp/memcheck
+```
+
+It loads only the model's last 12 layers (keep it above `num_layers` by a few) and trains them for real. The memory a
+step needs on top of the weights doesn't depend on how many frozen layers sit below the trained ones, so each step
+prints the full model's peak without getting near the limit: `peak memory 7.28 GB (full model: about 17.57 GB)`.
+Check it with your longest examples, since the peak grows with the length. The cut-down model's loss means nothing.
+
+Settings, as environment variables: `GLIMMER_LOSS_CHUNK`, `GLIMMER_MLP_CHUNK` and `GLIMMER_ATTN_CHUNK` (positions per
+chunk: 256, 512, 512), `GLIMMER_THROTTLE_GB` (MLX waits for the GPU once this much is in use on top of the weights;
+default 1), and `GLIMMER_CHUNKED=0` / `GLIMMER_TIE=0` to turn the chunking or the per-layer ordering off.
+
+### Fiction with reasoning: Novelist-CoT
+
+[`finetune/novelist_cot.yaml`](../finetune/novelist_cot.yaml) trains on
+[Novelist-CoT](https://huggingface.co/datasets/Dxniz/Novelist-CoT) (Apache-2.0): writing tasks (stories, story
+extensions, chapters, characters, period pieces) where every answer plans in the reasoning channel first, so the
+fine-tuned model keeps thinking before it writes. The 36 translation rows are left out: they were written by Gemini.
+At 8,192 tokens, 7,199 examples train (399 validation, 399 test) and only 130 are too long; at 4,096 almost a third
+would be dropped, half of the complete stories among them.
+
+```bash
+.venv/bin/hf download Dxniz/Novelist-CoT --repo-type dataset --local-dir data/raw/novelist-cot
+./glimmer finetune prepare --input data/raw/novelist-cot/data/train-00000-of-00001.parquet \
+    --out data/novelist_cot -n 0 --max-tokens 8192 --trim-context --exclude type=translation
+./glimmer finetune train -c finetune/novelist_cot.yaml --background
+```
+
+One pass is 36M tokens, about two days on an M5 Pro. `--background` runs it detached from the terminal, keeps the
+Mac awake until it ends (plug it in and leave the lid open), and logs to `logs/finetune-novelist_cot-<time>.log`. A
+checkpoint is saved every 250 steps, and chat models refuse to load while training holds the memory.
 
 ## Long-form writing
 

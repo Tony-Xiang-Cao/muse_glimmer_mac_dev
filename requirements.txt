@@ -8,3 +8,4 @@ fastapi==0.168.3       # playground server
 uvicorn==0.58.0
 httpx==0.29.0
 pyyaml==6.0.5          # fine-tuning configs
+pyarrow==26.0.1        # reads Parquet datasets (finetune prepare --input data.parquet)
