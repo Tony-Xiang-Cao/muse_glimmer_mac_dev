@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -23,6 +24,7 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import __version__, engines, paths, system
@@ -81,12 +83,19 @@ def _playground(port: int):
         return None
 
 
-def _engine_busy_guard(force: bool = False) -> None:
-    """Training/benchmarks need the memory a loaded chat engine is holding."""
+def _engine_pid() -> int | None:
+    """The process id of a loaded chat engine, if there is one."""
     try:
         pid = int(engines.PIDFILE.read_text().split()[0])
         os.kill(pid, 0)
+        return pid
     except (OSError, ValueError, IndexError):
+        return None
+
+
+def _engine_busy_guard(force: bool = False) -> None:
+    """Training/benchmarks need the memory a loaded chat engine is holding."""
+    if not _engine_pid():
         return
     msg = ("A Glimmer engine is still loaded (it holds ~15 GB). Click 'Unload model' in the playground's "
            "engine menu, quit the app, or run ./glimmer stop, then try again.")
@@ -396,8 +405,102 @@ def _train_in_background(cmd: list, name: str) -> int:
     print(bold(f"Training in the background (process {proc.pid}).") +
           " This Mac stays awake until it finishes: keep it plugged in, with the lid open.")
     print(f"  follow it:  tail -f {paths.rel(log)}")
-    print(f"  stop it:    kill {proc.pid}   (the checkpoints saved so far are kept)")
+    print("  pause it:   ./glimmer finetune pause    (it saves everything first; then ./glimmer finetune resume)")
     print(dim("  Chat models can't be loaded while it runs: both need most of this Mac's memory."))
+    return 0
+
+
+TRAIN_LAST = paths.APP_HOME / "train-last.json"        # written by finetune/train.py when training starts
+
+
+def _at(hhmm: str, after: float) -> float:
+    """The first moment after `after` (a timestamp) when the clock reads HH:MM."""
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", hhmm or "")
+    if not m or int(m[1]) > 23 or int(m[2]) > 59:
+        sys.exit(f"Give times like 20:30 or 0:00, not {hhmm!r}.")
+    t = datetime.fromtimestamp(after).replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0)
+    return (t if t.timestamp() > after else t + timedelta(days=1)).timestamp()
+
+
+def _clock(ts: float) -> str:
+    return time.strftime("%H:%M on %a", time.localtime(ts))
+
+
+def _wait_until(when: float) -> None:
+    # Short sleeps against the wall clock: `sleep` doesn't count down while the Mac sleeps; this catches up on wake.
+    while (left := when - time.time()) > 0:
+        time.sleep(min(left, 30))
+
+
+def _pause_training() -> int:
+    pid = engines.training_pid()
+    if not pid:
+        print("No fine-tuning is running.", flush=True)
+        return 1
+    os.kill(pid, signal.SIGTERM)
+    print(f"Pausing fine-tuning (process {pid}): it finishes the step in progress and saves everything first...",
+          flush=True)
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(2)
+    print(f"Paused at {_clock(time.time())}. Carry on with: ./glimmer finetune resume", flush=True)
+    return 0
+
+
+def _resume_training() -> int:
+    try:
+        last = json.loads(TRAIN_LAST.read_text())
+    except (OSError, ValueError):
+        sys.exit("There is no fine-tuning run to resume. Start one with ./glimmer finetune train")
+    folder = Path(last["adapter_path"])
+    folder = folder if folder.is_absolute() else Path(last["cwd"]) / folder
+    try:
+        finished = json.loads((folder / "resume.json").read_text()).get("finished")
+    except (OSError, ValueError):
+        finished = False
+    if finished:
+        sys.exit(f"The last run ({paths.rel(folder)}) has finished: there is nothing to resume.")
+    return _train_in_background([paths.PYTHON, paths.FINETUNE / "train.py", *last["argv"], "--resume"], folder.name)
+
+
+def _schedule(pause_at: str | None, resume_at: str | None) -> int:
+    """Pause and/or resume later. A small background process waits for the times and acts then."""
+    now = time.time()
+    when_pause = _at(pause_at, now) if pause_at else None
+    when_resume = _at(resume_at, when_pause or now) if resume_at else None
+    if os.environ.get("GLIMMER_SCHEDULED") == "1":                   # this is that process
+        if when_pause:
+            print(f"[{_clock(time.time())}] waiting to pause fine-tuning at {_clock(when_pause)}", flush=True)
+            _wait_until(when_pause)
+            _pause_training()
+        if when_resume:
+            print(f"[{_clock(time.time())}] waiting to resume fine-tuning at {_clock(when_resume)}", flush=True)
+            _wait_until(when_resume)
+            while _engine_pid():
+                print(f"[{_clock(time.time())}] a chat model is loaded; trying again in 5 minutes", flush=True)
+                time.sleep(300)
+            return _resume_training()
+        return 0
+    step = ["pause", "--at", pause_at] + (["--resume-at", resume_at] if resume_at else []) if pause_at \
+        else ["resume", "--at", resume_at]
+    paths.LOGS.mkdir(exist_ok=True)
+    log = paths.LOGS / "finetune-schedule.log"
+    with open(log, "a") as f:
+        proc = subprocess.Popen([paths.PYTHON, "-m", "glimmer", "finetune", *step], stdout=f, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, cwd=paths.ROOT, start_new_session=True,
+                                env={**engines.engine_env(), "GLIMMER_SCHEDULED": "1"})
+    if when_resume:      # don't let the Mac fall asleep before it can resume
+        subprocess.Popen(["caffeinate", "-i", "-w", str(proc.pid)], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    plan = " and ".join(([f"pause fine-tuning at {_clock(when_pause)}"] if when_pause else []) +
+                        ([f"resume it at {_clock(when_resume)}"] if when_resume else []))
+    print(bold(f"Scheduled: {plan}.") + (" The Mac stays awake for it: keep it plugged in, with the lid open."
+                                           if when_resume else ""))
+    print(f"  log:     {paths.rel(log)}")
+    print(f"  cancel:  kill {proc.pid}")
     return 0
 
 
@@ -405,7 +508,16 @@ def cmd_finetune(args) -> int:
     train = [paths.PYTHON, paths.FINETUNE / "train.py"]
     if args.step == "prepare":
         return run([paths.PYTHON, paths.FINETUNE / "prepare_data.py", *args.extra], cwd=paths.ROOT)
+    if args.step == "pause":
+        if args.at:
+            return _schedule(args.at, args.resume_at)
+        code = _pause_training()
+        return _schedule(None, args.resume_at) if args.resume_at else code
+    if args.step == "resume" and args.at:
+        return _schedule(None, args.at)
     _engine_busy_guard()
+    if args.step == "resume":
+        return _resume_training()
     if args.step == "eval":
         if not args.adapter:
             sys.exit("Which adapter? For example: ./glimmer finetune eval --adapter adapters/sft_1k")
@@ -422,6 +534,8 @@ def cmd_finetune(args) -> int:
         if args.step == "smoke":
             extra = ["--iters", "20", "--steps-per-report", "5", "--steps-per-eval", "20", "--val-batches", "5",
                      "--save-every", "20", "--adapter-path", "adapters/smoke", *extra]
+        if args.resume:
+            extra.append("--resume")
         if args.background:
             return _train_in_background([*train, "-c", args.config, *extra], Path(args.config).stem)
         return run([*train, "-c", args.config, *extra], cwd=paths.ROOT, env=engines.engine_env())
@@ -505,18 +619,24 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("stop", help="stop an engine left running by a crashed app")
     p.set_defaults(fn=cmd_stop)
 
-    p = sub.add_parser("finetune", help="LoRA fine-tuning: prepare | train | smoke | test | eval",
+    p = sub.add_parser("finetune", help="LoRA fine-tuning: prepare | train | smoke | test | eval | pause | resume",
+                       allow_abbrev=False,          # other flags pass through to mlx_lm.lora: never guess at them
                        description="prepare: build data/sft_1k from Dolly (or --input yours.jsonl)  ·  "
                                    "train: QLoRA SFT with finetune/sft_1k.yaml (~40 min on an M5 Pro)  ·  "
                                    "smoke: 20 steps to check everything works (~2 min)  ·  "
                                    "test: test-set loss and perplexity of an adapter  ·  "
-                                   "eval: base vs fine-tuned replies, scored against the references and by a judge")
-    p.add_argument("step", choices=["prepare", "train", "smoke", "test", "eval"])
+                                   "eval: base vs fine-tuned replies, scored against the references and by a judge"
+                                   "  ·  pause: stop training after the current step, saving everything (--at 20:30 "
+                                   "--resume-at 0:00 to schedule it)  ·  resume: carry on exactly where it stopped")
+    p.add_argument("step", choices=["prepare", "train", "smoke", "test", "eval", "pause", "resume"])
     p.add_argument("-c", "--config", default=str(DEFAULT_CONFIG))
     p.add_argument("--adapter", help="adapter to evaluate (test, eval)")
     p.add_argument("--base", action="store_true", help="evaluate the model without any adapter (test)")
     p.add_argument("--background", action="store_true",
                    help="train: run detached and keep the Mac awake, logging to logs/ (for runs of many hours)")
+    p.add_argument("--resume", action="store_true", help="train: carry on with the run saved in the adapter folder")
+    p.add_argument("--at", metavar="HH:MM", help="pause, resume: at this time instead of now")
+    p.add_argument("--resume-at", metavar="HH:MM", help="pause: then resume at this time")
     p.set_defaults(fn=cmd_finetune, passthrough=True)   # other flags go to mlx_lm.lora / prepare_data.py
 
     p = sub.add_parser("bench", help="measure prompt and generation speed")
