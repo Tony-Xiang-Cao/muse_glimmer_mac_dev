@@ -1,8 +1,6 @@
-# Fiction writing with reasoning: QLoRA SFT on Novelist-CoT (Dxniz/Novelist-CoT, Apache-2.0). Every example plans in
-# Glimmer's private reasoning channel and then writes; see docs/finetuning.md.
-#
-# Take the settings from here, not the data: most of its long stories were extended after their ending, and the model
-# learned to do the same (docs/long-context-study).
+# The run behind docs/long-context-study: QLoRA on Novelist-CoT (Dxniz/Novelist-CoT, Apache-2.0), writing tasks of up to
+# 8,192 tokens with a plan in Glimmer's private reasoning channel before the text. For your own data, start from
+# long_context.yaml, which has the same settings.
 #
 #   ./glimmer finetune prepare --input data/raw/novelist-cot/data/train-00000-of-00001.parquet \
 #       --out data/novelist_cot -n 0 --max-tokens 8192 --trim-context --exclude type=translation

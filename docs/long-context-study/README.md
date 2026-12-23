@@ -1,56 +1,69 @@
-# Fine-tuning on 8,192-token examples with a 24 GB Mac
+# How to fine-tune a 30B model on a 24 GB MacBook
 
-**[Read the report (PDF)](report.pdf).** It covers how long a training window the data needs, what a longer one costs in
-memory, and what 43 hours of training on fiction changed in Muse Glimmer 1.5 30B, for better and for worse.
+**[Read the report (PDF)](report.pdf).** It shows where the memory of a training step goes, what we changed to train on
+8,192-token examples, and how to do the same with your own data.
 
 In short:
 
-- **The data decides the window.** At 1,024 tokens none of these examples fit. At 4,096, 40% do, but almost none of the
-  2,500-word stories. At 8,192, 89% do.
-- **8,192 tokens fit in 24 GB** at a peak of 17.6 GB, if the big calculations are done in pieces and one layer is
-  finished before the next starts. Either change alone saves next to nothing. mlx-lm's own step needs 20.7 GB at 3,072
-  tokens.
-- **Most of the learning happened early**: 66% of the gain in the first 3 hours, 96% in the first 23.
-- **The stories didn't get better.** The model plans them properly now, and its loss fell on every unseen text. But most
-  of the data set's long stories had been stretched after their ending, and it learned that too. The original
-  model, judging blind, preferred its own story in all twelve pairs.
-- **It now plans before everything**, six times as long before code and three times before an everyday answer, and gets
-  no more of them right. Use the adapter for fiction only.
+- **You have 4.3 GB to work with.** Muse Glimmer's 4-bit weights take 14.8 GB, and macOS recommends that the GPU use no
+  more than 19.1 GB on a 24 GB Mac. mlx-lm's own training step needs 18.6 GB for examples of 2,048 tokens and 20.7 GB
+  for 3,072.
+- **Two changes make 8,192 tokens fit, at a peak of 17.6 GB.** Do the big calculations in pieces, and finish each layer
+  before starting the next. At 4,096 tokens the first saves 1.3 GB on its own and the second nothing. Together they save
+  7.2 GB.
+- **It is still the same training.** Neither change moves the gradients by more than 0.001%. Doing the LoRA math in 16
+  bits adds rounding, 2.5% in all, and the direction stays the same.
+- **You can find your own limit without hitting it.** Test on the model's last 12 layers and add back the weights you
+  left out. That predicted a peak of 17.57 GB, and the real run peaked at 17.63.
+- **It runs for days on a laptop.** Ours trained for 43 hours, and paused when we needed the Mac. Bring a charger
+  stronger than 45 W: ours wasn't, and it cost about 7 hours.
 
-The recipe is [`finetune/novelist_cot.yaml`](../../finetune/novelist_cot.yaml), and the
-[fine-tuning guide](../finetuning.md#fiction-with-reasoning-novelist-cot) shows how to run it.
+To run it on your own data, start from [`finetune/long_context.yaml`](../../finetune/long_context.yaml) and the
+[fine-tuning guide](../finetuning.md#long-examples-on-a-24-gb-mac).
 
 ## The measurements
 
-[`measurements/`](measurements) has the numbers behind the report. It holds no text from the data set or the models.
+[`measurements/`](measurements) has the numbers behind the report.
 
 | File | One row per | |
 |---|---|---|
-| `window_memory.jsonl` | training setting and window length | `peak_cut_down_gb` was measured on the model's last layers alone, and `peak_full_model_gb` adds the weights left out. `stock` is mlx-lm's own training step, `chunked` works in pieces, `ordered` finishes one layer before the next, and `glimmer` does both |
-| `fit_by_window.csv` | window length | share of the examples that fit whole |
-| `training_loss.csv` | 10 training steps | training loss, validation loss every 500 steps, peak memory so far |
+| `window_memory.jsonl` | training step and length | `peak_cut_down_gb` was measured on the model's last layers alone, and `peak_full_model_gb` adds the weights left out. `stock` is mlx-lm's own step, `chunked` works in pieces, `ordered` finishes one layer before the next, and `glimmer` does both |
+| `memory_by_change.csv` | part of the step and change | memory on top of the weights at about 4,096 tokens, measured while we built this |
+| `training_loss.csv` | 10 training steps | training loss, validation loss every 500 steps, and the peak memory so far |
 | `training_speed.csv` | stretch between checkpoints | tokens and seconds, pauses left out |
-| `heldout_loss.jsonl` | unseen text (118) | loss of both models on the plan and on the text, per token |
-| `skills.jsonl` | reply to a code, math or science question | right or wrong, tokens, whether it ran out of tokens |
-| `everyday.jsonl` | everyday question (50) | the judge's grade from 1 to 5 (4 and 5 count as correct), tokens, whether it was cut off |
-| `stories.jsonl` | story request (12) | words asked for and written, words up to the first ending if the story went on after it, words of planning, which story the judge preferred in each order |
+| `heldout_loss.jsonl` | text the model hadn't seen (118) | loss per token before and after training, on the plan and on the text |
+| `fit_by_window.csv` | length | share of our examples that fit whole |
 
 ## Measure your own setup
 
 The scripts are in [`finetune/study/`](../../finetune/study). Run one at a time, with the chat model unloaded.
 
 ```bash
-# how the long answers in your data are built: were they written whole, or extended after their ending?
-.venv/bin/python finetune/study/story_structure.py data/novelist_cot/train.jsonl
-
-# peak memory of a training step, on a cut-down model that stays far from the Mac's limit
+# peak memory at several lengths, on a cut-down model that stays far from the Mac's limit
 .venv/bin/python finetune/study/window_memory.py
-.venv/bin/python finetune/study/window_memory.py --variant stock --windows 1024,2048,3072,4096
 .venv/bin/python finetune/study/window_memory.py --lora-layers 16 --rank 8
+.venv/bin/python finetune/study/window_memory.py --variant stock --windows 1024,2048,3072,4096
 
-# loss of the original and the fine-tuned model on held-out texts
-.venv/bin/python finetune/study/heldout_loss.py --adapter adapters/novelist_cot --data data/novelist_cot/test.jsonl
+# loss before and after training, text by text
+.venv/bin/python finetune/study/heldout_loss.py --adapter adapters/my_long --data data/my_long/test.jsonl
 
 # 34 programming problems and 59 math, science and computing questions, checked by code
-.venv/bin/python finetune/study/skills.py --adapter adapters/novelist_cot
+.venv/bin/python finetune/study/skills.py --adapter adapters/my_long
 ```
+
+## Repeat our run
+
+We trained on [Novelist-CoT](https://huggingface.co/datasets/Dxniz/Novelist-CoT) (Apache-2.0), a set of writing tasks,
+because its examples are long: a plan and then the text, 4,500 tokens on average. We picked it for the length. If you
+want a better writer, start from [whole chapters](../finetuning.md#long-form-writing) instead.
+
+```bash
+.venv/bin/hf download Dxniz/Novelist-CoT --repo-type dataset --local-dir data/raw/novelist-cot
+./glimmer finetune prepare --input data/raw/novelist-cot/data/train-00000-of-00001.parquet \
+    --out data/novelist_cot -n 0 --max-tokens 8192 --trim-context --exclude type=translation
+./glimmer finetune train -c finetune/novelist_cot.yaml --background
+```
+
+`prepare` has changed a little since our run and now writes 7,120 training examples, where we had 7,199. One pass is
+about 32 million tokens, or 41 hours on an M5 Pro with a strong enough charger. We stopped after 6,306 steps, when the
+validation loss had gone flat.

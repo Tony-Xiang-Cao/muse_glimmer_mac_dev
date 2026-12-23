@@ -42,7 +42,7 @@ safe to re-run; `./glimmer doctor` tells you what's missing at any point.
 | **0.3 s** to the first token | down from 16–35 s after the Mac sat idle: Glimmer keeps the weights in GPU memory |
 | **24 tok/s** | with Meta's DFlash-2 speculative decoder, or ~18 tok/s on MLX |
 | **27 minutes** | to fine-tune the 30B model on 1,000 examples, on a laptop; the tuned model answers 6× faster, in the style of its training data |
-| **8,192 tokens** | per training example in 24 GB, at a 17.6 GB peak: long enough for whole stories ([the study](docs/long-context-study/report.pdf)) |
+| **8,192 tokens** | per training example on a 24 GB Mac, where mlx-lm's own training step gets to 2,048 ([how it fits](docs/long-context-study/report.pdf)) |
 | **Exact weights** | Meta's official 4-bit checkpoint, repacked for MLX without re-quantizing |
 | **Offline** | after setup, nothing you type goes anywhere |
 
@@ -103,33 +103,38 @@ answers right (34 instead of 48 of 50) and loses a blind side-by-side to the bas
 with examples: [docs/evals/dolly-sft-1k.md](docs/evals/dolly-sft-1k.md). Train on your own data:
 [docs/finetuning.md](docs/finetuning.md).
 
-### Train on whole stories, not just the first page
+### Train on 8,192-token examples in 24 GB
 
-Training 8 layers, mlx-lm's own step goes past the memory macOS recommends for the GPU somewhere between 2,048 and
-3,072 tokens. A 2,500-word story with its plan takes about 5,200. Glimmer's step works through the big calculations in
-pieces and finishes one layer before it starts the next, so 8,192 tokens fit:
+The model's weights take 14.8 GB, and macOS recommends that the GPU use no more than 19.1 GB on a 24 GB Mac. Everything
+else a training step needs has to fit into the 4.3 GB in between. With mlx-lm's own step, examples of 2,048 tokens fit
+and 3,072 don't. Glimmer's step gets to 8,192, enough for a 2,500-word story with a plan in front of it:
 
 <p align="center">
   <img src="docs/images/training-memory.svg" width="720" alt="Peak memory of one training step by example length. mlx-lm's own step needs 20.7 GB at 3,072 tokens, more than the 19.1 GB macOS recommends. Glimmer's needs 17.6 GB at 8,192.">
 </p>
 
-We used it to train on 6,306 pieces of fiction for 43 hours, with breaks (`./glimmer finetune pause` gives the memory
-back, `resume` carries on where it stopped), and then tested the result against the original model:
+What makes it fit:
 
-| | Original | Fine-tuned |
-|---|---|---|
-| Loss on 118 texts it hadn't seen (lower is better) | 1.73 | **1.45**, lower on all 118 |
-| Planning before a story | 91 words | **489 words** |
-| Stories preferred in a blind side-by-side, judged by the original model | **12 of 12** | 0 of 12 |
-| Programming problems solved (34, 3 tries each) | **101 of 102** | 96 of 102 |
-| Math, science and computing questions | 59 of 59 | 59 of 59 |
-| Everyday questions right, up to 1,024 tokens per reply | **48 of 50** | 41 of 50 (46 with room for longer replies) |
+- **Big calculations run in pieces.** The output layer, the MLP and the sliding-window attention take 256 or 512
+  positions at a time, forward and backward.
+- **Each layer finishes before the next one starts**, and gives its memory back. You need both: at 4,096 tokens the
+  pieces alone save 1.3 GB, the order alone nothing, and the two together 7.2 GB.
+- **MLX is held back**, so it doesn't work on all the pieces at once and fill the memory again.
+- **LoRA does its math in 16 bits, on 8 layers instead of 16.** Twice the rank keeps the number of trainable weights the
+  same.
 
-The long window worked. The data let us down: most of its long stories had been stretched after they had already ended,
-and the model learned to do the same. The study shows how to spot that before you train.
+It has been through a real run: 28 million tokens in 43 hours on a MacBook Pro, never above 17.63 GB, with pauses when
+we needed the laptop.
 
-**[Read the study (PDF)](docs/long-context-study/report.pdf)**: how long a window the data needs, where the memory
-goes, what the training changed, and the mistakes we'd avoid next time.
+```bash
+./glimmer finetune prepare --input my_data.jsonl --out data/my_long -n 0 --max-tokens 8192
+./glimmer finetune train -c finetune/long_context.yaml --background     # put your folders and steps in it first
+./glimmer finetune pause                                                # gives back 17 GB; `resume` carries on
+```
+
+**[How to fine-tune a 30B model on a 24 GB MacBook (PDF)](docs/long-context-study/report.pdf)** shows where the memory
+goes, what each change saves, and how to find your own Mac's limit without hitting it. The commands and settings are in
+the [fine-tuning guide](docs/finetuning.md#long-examples-on-a-24-gb-mac).
 
 ## Requirements
 
@@ -234,7 +239,8 @@ Chats are saved in `~/Library/Application Support/Glimmer`.
   (MIT) do the heavy lifting.
 - [databricks-dolly-15k](https://huggingface.co/datasets/databricks/databricks-dolly-15k) (CC BY-SA 3.0) for the
   example recipe; the evaluation report quotes a few of its prompts and answers under the same license.
-- [Novelist-CoT](https://huggingface.co/datasets/Dxniz/Novelist-CoT) (Apache-2.0) for the long-context recipe and study.
+- [Novelist-CoT](https://huggingface.co/datasets/Dxniz/Novelist-CoT) (Apache-2.0), the long examples we trained on in
+  the long-context study.
 
 Glimmer is an independent project, not affiliated with or endorsed by Meta.
 

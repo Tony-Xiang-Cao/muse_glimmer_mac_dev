@@ -6,7 +6,7 @@ frozen layers below them. So this loads only the model's last few layers, runs r
 and adds the weights it left out to predict the full model's peak. Even settings that would never fit stay far from
 the Mac's limit; the script stops by itself before the cut-down model gets big.
 
-  .venv/bin/python finetune/study/window_memory.py                    # as finetune/novelist_cot.yaml trains
+  .venv/bin/python finetune/study/window_memory.py                    # as finetune/long_context.yaml trains
   .venv/bin/python finetune/study/window_memory.py --variant stock    # mlx-lm's own training step
   .venv/bin/python finetune/study/window_memory.py --lora-layers 16 --rank 8
 """

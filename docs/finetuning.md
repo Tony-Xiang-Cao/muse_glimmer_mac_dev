@@ -101,6 +101,16 @@ Read the judge's verdicts with care: a model judging its own family prefers long
 exactly what SFT on short reference answers trains away. The correctness grade is there to separate *right* from
 *long*.
 
+Two more checks, for an adapter of any kind:
+
+```bash
+# the loss of both models on every held-out example, side by side
+.venv/bin/python finetune/study/heldout_loss.py --adapter adapters/my_sft --data data/my_sft/test.jsonl
+
+# is it still as good at everything else? 34 programming problems and 59 math, science and computing questions
+.venv/bin/python finetune/study/skills.py --adapter adapters/my_sft
+```
+
 ## Your own data
 
 One JSON object per line, in any of these shapes:
@@ -124,109 +134,73 @@ texts the model has trained on, and couldn't tell you how it does on new ones.
 Any `mlx_lm.lora` flag passes through `train`, for example `--iters 2000`, `--learning-rate 1e-5`,
 `--num-layers 24` or `--max-seq-length 2048`. Or copy `finetune/sft_1k.yaml` and use `train -c my.yaml`.
 
-### How much fits in 24 GB
+### Long examples on a 24 GB Mac
 
-The 4-bit model takes 14.8 GB, which leaves about 3 GB for everything a training step needs. `finetune/train.py`
-handles the parts that grow with the length a chunk of positions at a time, and recomputes them in the backward pass
-instead of keeping them: the output layer (202,048 scores per position), the MLP, and the sliding-window attention.
-It also finishes each layer's backward pass, and frees its memory, before starting the next one. What still grows
-with the length is about 13 KB per token for every trained layer, plus a working set of about 1.5 GB at 8,192 tokens.
-Peaks of the full model, predicted by the memory check below:
+The included recipe stops at 1,024 tokens. [`finetune/long_context.yaml`](../finetune/long_context.yaml) goes to 8,192,
+at a peak of 17.6 GB:
 
-| Max sequence length | 8 LoRA layers, rank 16 | 16 LoRA layers, rank 8 | mlx-lm's own step, 8 layers |
+```bash
+./glimmer finetune prepare --input my_data.jsonl --out data/my_long -n 0 --max-tokens 8192
+# now set the lines marked "yours" in finetune/long_context.yaml, then:
+./glimmer finetune train -c finetune/long_context.yaml --background
+```
+
+`prepare` prints how long your examples are, how many it dropped because they were longer, and how many are left to train
+on. If yours are shorter than 8,192 tokens, there is room for more layers. These are the peaks of the full model:
+
+| Longest example | 8 LoRA layers, rank 16 | 16 LoRA layers, rank 8 | mlx-lm's own step, 8 layers |
 |---|---|---|---|
-| 1,024 | 16.2 GB | – | 17.1 GB |
+| 1,024 tokens | 16.2 GB | – | 17.1 GB |
 | 2,048 | 16.2 GB | 16.2 GB | 18.6 GB |
-| 4,096 | 16.5 GB | 16.9 GB | 23.8 GB |
+| 3,072 | 16.4 GB | – | 20.7 GB |
+| 4,096 | 16.5 GB | 17.0 GB | 23.8 GB |
 | 6,144 | 17.1 GB | 17.7 GB | – |
 | 8,192 | **17.6 GB** | 18.4 GB | – |
 
+On a 24 GB Mac, macOS recommends that the GPU use no more than 19.1 GB. Stay under about 18. Our runs failed at about
+19.8 GB, and one test took the whole Mac down with it.
+
+**How it fits.** The 4-bit model takes 14.8 GB, which leaves 4.3 GB for everything a training step needs.
+`finetune/train.py` handles the parts that grow with the length a chunk of positions at a time, and recomputes them in
+the backward pass instead of keeping them: the output layer (202,048 scores per position), the MLP, and the
+sliding-window attention. It also finishes each layer's backward pass, and frees its memory, before starting the next
+one. What still grows with the length is about 13 KB per token for every trained layer, plus a working set of about
+1.6 GB at 8,192 tokens.
+
 Working in pieces and finishing one layer at a time only help together. A step has two peaks of about the same height,
-and each of the two removes one of them. At 4,096 tokens, the pieces alone bring the peak from 23.8 to 22.4 GB and
-the ordering alone not at all; both together bring it to 16.5 GB.
+and each of the two removes one of them. At 4,096 tokens, the pieces alone bring the peak from 23.8 to 22.5 GB and
+the ordering alone not at all; both together bring it to 16.5 GB. The [report](long-context-study/report.pdf) explains
+each step and shows the code, and [its page](long-context-study/README.md) has the measurements.
 
-Keep the peak under about 18 GB. Past about 19.5 GB training fails, and one such run made a Mac restart.
-
-**Memory check.** Before a long run with new settings, train a cut-down copy of the model for a few steps:
+**Check the memory before a long run.** This trains a cut-down copy of the model for a few steps:
 
 ```bash
-GLIMMER_KEEP_LAYERS=12 ./glimmer finetune train -c my.yaml --iters 6 --steps-per-report 1 --adapter-path /tmp/memcheck
+GLIMMER_KEEP_LAYERS=12 ./glimmer finetune train -c finetune/long_context.yaml --iters 6 --steps-per-report 1 \
+    --adapter-path /tmp/memcheck
 ```
 
 It loads only the model's last 12 layers (keep it above `num_layers` by a few) and trains them for real. The memory a
 step needs on top of the weights doesn't depend on how many frozen layers sit below the trained ones, so each step
 prints the full model's peak without getting near the limit: `peak memory 7.28 GB (full model: about 17.57 GB)`.
-Check it with your longest examples, since the peak grows with the length. The cut-down model's loss means nothing.
-For the peaks of your settings at several lengths at once, run `.venv/bin/python finetune/study/window_memory.py`.
+The peak grows with the length, so what counts is your longest example. To see the peaks at several lengths at once, run
+`.venv/bin/python finetune/study/window_memory.py`, with `--lora-layers` and `--rank` for your setup. The cut-down
+model's loss means nothing. Don't run the check while a real run is paused: `resume` carries on with whatever trained
+last.
 
-Settings, as environment variables: `GLIMMER_LOSS_CHUNK`, `GLIMMER_MLP_CHUNK` and `GLIMMER_ATTN_CHUNK` (positions per
+**For a run of many hours:**
+
+- Read a few of your examples to the end before you start. The model learns whatever is in them.
+- Count on 0.65 to 0.8 million tokens an hour on an M5 Pro. `prepare` prints the total.
+- Use a strong charger. Training draws more than 45 W. On a 45 W charger the battery was empty after two hours, and the
+  Mac ran 17% slower from then on.
+- `--background` detaches the run from the terminal, keeps the Mac awake until it ends (leave the lid open), and logs to
+  `logs/finetune-<name>-<time>.log`. Chat models refuse to load while training holds the memory.
+- Stop when the validation loss goes flat. Ours had made 96% of its progress after 23 of 43 hours.
+
+**Settings**, as environment variables: `GLIMMER_LOSS_CHUNK`, `GLIMMER_MLP_CHUNK` and `GLIMMER_ATTN_CHUNK` (positions per
 chunk: 256, 512, 512), `GLIMMER_THROTTLE_GB` (MLX waits for the GPU once this much is in use on top of the weights;
 default 1), and `GLIMMER_CHUNKED=0` / `GLIMMER_TIE=0` to turn the chunking or the per-layer ordering off.
 `GLIMMER_DEVICE=cpu` runs everything on the CPU, for testing the pipeline on a tiny model while the GPU is busy.
-
-### Fiction with reasoning: Novelist-CoT
-
-[`finetune/novelist_cot.yaml`](../finetune/novelist_cot.yaml) trains on
-[Novelist-CoT](https://huggingface.co/datasets/Dxniz/Novelist-CoT) (Apache-2.0): writing tasks (stories, story
-extensions, chapters, characters, period pieces) where every answer plans in the reasoning channel first, so the
-fine-tuned model keeps thinking before it writes. The 36 translation rows are left out: they were written by Gemini.
-
-> **Take the settings from this recipe, not the data.** Most of the data set's long stories were stretched after they
-> had already ended, and the model learned to do the same ([results](#results-and-lessons)). We found out after
-> training on it.
-
-At 8,192 tokens, 7,120 examples train (395 validation, 395 test) and only 129 are too long; at 4,096 almost a third
-would be dropped, half of the complete stories among them. Most stories come back in several rows, each time longer:
-the 7,910 examples are about 4,000 separate texts, which `prepare` keeps on one side of the split. It also cuts out
-the plans that 275 answers still had in the middle of the text, and leaves out 88 answers it can't repair.
-
-```bash
-.venv/bin/hf download Dxniz/Novelist-CoT --repo-type dataset --local-dir data/raw/novelist-cot
-./glimmer finetune prepare --input data/raw/novelist-cot/data/train-00000-of-00001.parquet \
-    --out data/novelist_cot -n 0 --max-tokens 8192 --trim-context --exclude type=translation
-./glimmer finetune train -c finetune/novelist_cot.yaml --background
-```
-
-One pass is 32M tokens: about 41 hours on an M5 Pro, or 49 with a 45 W charger. Training draws more than 45 W, so the
-battery empties in about two hours and the Mac slows down by a sixth. `--background` runs it detached from the
-terminal, keeps the Mac awake until it ends (leave the lid open), and logs to `logs/finetune-novelist_cot-<time>.log`.
-A checkpoint is saved every 250 steps, and chat models refuse to load while training holds the memory.
-
-### Results and lessons
-
-We stopped after 6,306 of the 7,199 steps (43 hours), once the validation loss had gone flat, and tested the adapter
-against the original model:
-
-| | Original | Fine-tuned |
-|---|---|---|
-| Loss on 118 texts that share no passage with the training data | 1.73 | **1.45** (lower on all 118) |
-| Planning before a story | 91 words | **489 words** |
-| Stories preferred in a blind side-by-side, judged by the original model | **12 of 12** | 0 of 12 |
-| Stories that end and then go on | 0 of 12 | 7 of 12 |
-| Programming problems solved (34 problems, 3 tries each) | **101 of 102** | 96 of 102 |
-| Math, science and computing questions | 59 of 59 | 59 of 59 |
-| Everyday questions right, up to 1,024 tokens per reply | **48 of 50** | 41 of 50 |
-| … once its 11 unfinished answers get room to finish | | 46 of 50 |
-| Thinking per reply: code / everyday questions / math | 129 / 119 / 107 tokens | 763 / 382 / 133 tokens |
-
-- **Read the data to the end before you train on it.** 82% of the 2,500-word stories in our training data carry marks
-  of having been extended after an ending: a chapter after the epilogue, a heading that says "(Extended)", a word count
-  halfway through. (78% if you prepare the data today, because the leftover plans are gone.) `story_structure.py`
-  counts them in any prepared file and prints outlines to read:
-
-  ```bash
-  .venv/bin/python finetune/study/story_structure.py data/novelist_cot/train.jsonl
-  ```
-
-- **A lower loss is not a better writer.** The loss fell on every unseen text while the stories got worse. It rewards
-  writing like the data, flaws included. Read what the model writes.
-- **Load this adapter for fiction only.** Every training answer starts with a long plan, so the model now plans before
-  everything. To keep one model quick at everyday questions, mix in examples with short reasoning, such as the original
-  model's own replies.
-- **Stop when the validation loss flattens.** 66% of the gain came in the first 500 steps and 96% in the first 3,500.
-
-The [study](long-context-study/report.pdf) has the details, and [its page](long-context-study/README.md) the
-measurements and the scripts.
 
 ### Pause, resume, schedule
 
@@ -256,10 +230,9 @@ public-domain novels from Project Gutenberg, each paired with a writing prompt:
 | [nbeerbower/gutenberg2-dpo](https://huggingface.co/datasets/nbeerbower/gutenberg2-dpo) | Apache-2.0 | 293 | ~1,800 words |
 | [nbeerbower/gutenberg-moderne-dpo](https://huggingface.co/datasets/nbeerbower/gutenberg-moderne-dpo) | Apache-2.0 | 346 | ~2,650 words |
 
-After [our study](#results-and-lessons), this is where we would start: chapters that were written whole. Train on
-`prompt` → `chosen` (the real chapter); the `rejected` column, an AI-written attempt, is for preference
-training. Chapters run 2,500–3,800 tokens, so `prepare` them with `--max-tokens 4096` and train with
-`--max-seq-length 4096`, which fits comfortably ([see above](#how-much-fits-in-24-gb)). They contain no reasoning, so
-the model would learn to write without planning, as with Dolly. To keep the planning, have the original model write a
-plan for each chapter and put it in front, between `<think>` and `</think>`: `prepare` moves it to the model's
-reasoning.
+This is where we would start: whole chapters by published novelists. Train on `prompt` → `chosen` (the real chapter);
+the `rejected` column, an AI-written attempt, is for preference training. Chapters run 2,500–3,800 tokens, so `prepare`
+them with `--max-tokens 4096` and train with `--max-seq-length 4096`, which fits comfortably
+([see above](#long-examples-on-a-24-gb-mac)). They contain no reasoning, so the model would learn to write without
+planning, as with Dolly. To keep the planning, have the original model write a plan for each chapter and put it in front,
+between `<think>` and `</think>`: `prepare` moves it to the model's reasoning.
