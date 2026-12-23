@@ -1,6 +1,9 @@
 # Fiction writing with reasoning: QLoRA SFT on Novelist-CoT (Dxniz/Novelist-CoT, Apache-2.0). Every example plans in
 # Glimmer's private reasoning channel and then writes; see docs/finetuning.md.
 #
+# Take the settings from here, not the data: most of its long stories were extended after their ending, and the model
+# learned to do the same (docs/long-context-study).
+#
 #   ./glimmer finetune prepare --input data/raw/novelist-cot/data/train-00000-of-00001.parquet \
 #       --out data/novelist_cot -n 0 --max-tokens 8192 --trim-context --exclude type=translation
 #   ./glimmer finetune train -c finetune/novelist_cot.yaml
@@ -12,7 +15,7 @@ optimizer: adamw
 seed: 42
 batch_size: 1
 grad_accumulation_steps: 4
-iters: 7199                                   # one pass over the training split
+iters: 7199                                   # one pass over our training split (`prepare` prints the size of yours)
 learning_rate: 2.0e-5
 lr_schedule:
   name: cosine_decay

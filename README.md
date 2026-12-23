@@ -42,6 +42,7 @@ safe to re-run; `./glimmer doctor` tells you what's missing at any point.
 | **0.3 s** to the first token | down from 16–35 s after the Mac sat idle: Glimmer keeps the weights in GPU memory |
 | **24 tok/s** | with Meta's DFlash-2 speculative decoder, or ~18 tok/s on MLX |
 | **27 minutes** | to fine-tune the 30B model on 1,000 examples, on a laptop; the tuned model answers 6× faster, in the style of its training data |
+| **8,192 tokens** | per training example in 24 GB, at a 17.6 GB peak: long enough for whole stories ([the study](docs/long-context-study/report.pdf)) |
 | **Exact weights** | Meta's official 4-bit checkpoint, repacked for MLX without re-quantizing |
 | **Offline** | after setup, nothing you type goes anywhere |
 
@@ -101,6 +102,34 @@ What 27 minutes of fine-tuning on 900 Dolly examples bought, measured on 50 held
 answers right (34 instead of 48 of 50) and loses a blind side-by-side to the base model's fuller replies. Full report
 with examples: [docs/evals/dolly-sft-1k.md](docs/evals/dolly-sft-1k.md). Train on your own data:
 [docs/finetuning.md](docs/finetuning.md).
+
+### Train on whole stories, not just the first page
+
+Training 8 layers, mlx-lm's own step goes past the memory macOS recommends for the GPU somewhere between 2,048 and
+3,072 tokens. A 2,500-word story with its plan takes about 5,200. Glimmer's step works through the big calculations in
+pieces and finishes one layer before it starts the next, so 8,192 tokens fit:
+
+<p align="center">
+  <img src="docs/images/training-memory.svg" width="720" alt="Peak memory of one training step by example length. mlx-lm's own step needs 20.7 GB at 3,072 tokens, more than the 19.1 GB macOS recommends. Glimmer's needs 17.6 GB at 8,192.">
+</p>
+
+We used it to train on 6,306 pieces of fiction for 43 hours, with breaks (`./glimmer finetune pause` gives the memory
+back, `resume` carries on where it stopped), and then tested the result against the original model:
+
+| | Original | Fine-tuned |
+|---|---|---|
+| Loss on 118 texts it hadn't seen (lower is better) | 1.73 | **1.45**, lower on all 118 |
+| Planning before a story | 91 words | **489 words** |
+| Stories preferred in a blind side-by-side, judged by the original model | **12 of 12** | 0 of 12 |
+| Programming problems solved (34, 3 tries each) | **101 of 102** | 96 of 102 |
+| Math, science and computing questions | 59 of 59 | 59 of 59 |
+| Everyday questions right, up to 1,024 tokens per reply | **48 of 50** | 41 of 50 (46 with room for longer replies) |
+
+The long window worked. The data let us down: most of its long stories had been stretched after they had already ended,
+and the model learned to do the same. The study shows how to spot that before you train.
+
+**[Read the study (PDF)](docs/long-context-study/report.pdf)**: how long a window the data needs, where the memory
+goes, what the training changed, and the mistakes we'd avoid next time.
 
 ## Requirements
 
@@ -185,9 +214,10 @@ src/glimmer/
   playground/server.py      FastAPI app: the web UI, chats, streaming, live stats
   playground/web/           the chat UI and the memory monitor (no build step, no frameworks)
 macos/                      the native app (one Swift file, built with swiftc)
-finetune/                   data preparation, the training wrapper, the recipe and the evaluation
+finetune/                   data preparation, the training wrapper, the recipes and the evaluation
+finetune/study/             scripts that measure memory by window length, held-out loss, and code and STEM skills
 scripts/                    setup, downloads, INT4 → MLX conversion, llama.cpp build, benchmarks
-docs/                       benchmarks, fine-tuning guide, troubleshooting, evaluation reports
+docs/                       benchmarks, fine-tuning guide, the long-context study, troubleshooting, evaluation reports
 ```
 
 Model files, the Python environment, llama.cpp, adapters, data and logs stay inside the repo folder and out of git.
@@ -204,6 +234,7 @@ Chats are saved in `~/Library/Application Support/Glimmer`.
   (MIT) do the heavy lifting.
 - [databricks-dolly-15k](https://huggingface.co/datasets/databricks/databricks-dolly-15k) (CC BY-SA 3.0) for the
   example recipe; the evaluation report quotes a few of its prompts and answers under the same license.
+- [Novelist-CoT](https://huggingface.co/datasets/Dxniz/Novelist-CoT) (Apache-2.0) for the long-context recipe and study.
 
 Glimmer is an independent project, not affiliated with or endorsed by Meta.
 

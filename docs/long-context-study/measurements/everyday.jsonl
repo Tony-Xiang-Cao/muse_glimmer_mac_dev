@@ -1,0 +1,50 @@
+{"question": 0, "original_grade": 4, "tuned_grade": 5, "original_tokens": 850, "tuned_tokens": 739, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 1, "original_grade": 5, "tuned_grade": 5, "original_tokens": 129, "tuned_tokens": 171, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 2, "original_grade": 5, "tuned_grade": 4, "original_tokens": 334, "tuned_tokens": 330, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 3, "original_grade": 4, "tuned_grade": 3, "original_tokens": 1024, "tuned_tokens": 1024, "original_cut_off": true, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 4}
+{"question": 4, "original_grade": 5, "tuned_grade": 5, "original_tokens": 165, "tuned_tokens": 529, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 5, "original_grade": 5, "tuned_grade": 5, "original_tokens": 97, "tuned_tokens": 122, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 6, "original_grade": 5, "tuned_grade": 5, "original_tokens": 290, "tuned_tokens": 755, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 7, "original_grade": 5, "tuned_grade": 5, "original_tokens": 216, "tuned_tokens": 241, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 8, "original_grade": 5, "tuned_grade": 1, "original_tokens": 309, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 5}
+{"question": 9, "original_grade": 4, "tuned_grade": 5, "original_tokens": 673, "tuned_tokens": 432, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 10, "original_grade": 5, "tuned_grade": 1, "original_tokens": 314, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 5}
+{"question": 11, "original_grade": 5, "tuned_grade": 5, "original_tokens": 147, "tuned_tokens": 627, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 12, "original_grade": 4, "tuned_grade": 5, "original_tokens": 875, "tuned_tokens": 437, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 13, "original_grade": 5, "tuned_grade": 5, "original_tokens": 537, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 5}
+{"question": 14, "original_grade": 5, "tuned_grade": 5, "original_tokens": 479, "tuned_tokens": 341, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 15, "original_grade": 5, "tuned_grade": 5, "original_tokens": 259, "tuned_tokens": 199, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 16, "original_grade": 4, "tuned_grade": 5, "original_tokens": 503, "tuned_tokens": 479, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 17, "original_grade": 5, "tuned_grade": 5, "original_tokens": 183, "tuned_tokens": 204, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 18, "original_grade": 5, "tuned_grade": 5, "original_tokens": 295, "tuned_tokens": 933, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 19, "original_grade": 5, "tuned_grade": 5, "original_tokens": 57, "tuned_tokens": 159, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 20, "original_grade": 5, "tuned_grade": 5, "original_tokens": 97, "tuned_tokens": 327, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 21, "original_grade": 5, "tuned_grade": 4, "original_tokens": 445, "tuned_tokens": 692, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 22, "original_grade": 5, "tuned_grade": 5, "original_tokens": 265, "tuned_tokens": 926, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 23, "original_grade": 4, "tuned_grade": 4, "original_tokens": 691, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 4}
+{"question": 24, "original_grade": 5, "tuned_grade": 4, "original_tokens": 447, "tuned_tokens": 505, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 25, "original_grade": 4, "tuned_grade": 1, "original_tokens": 827, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 3}
+{"question": 26, "original_grade": 5, "tuned_grade": 5, "original_tokens": 208, "tuned_tokens": 158, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 27, "original_grade": 5, "tuned_grade": 5, "original_tokens": 140, "tuned_tokens": 151, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 28, "original_grade": 5, "tuned_grade": 5, "original_tokens": 208, "tuned_tokens": 529, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 29, "original_grade": 5, "tuned_grade": 5, "original_tokens": 242, "tuned_tokens": 228, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 30, "original_grade": 4, "tuned_grade": 4, "original_tokens": 956, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 4}
+{"question": 31, "original_grade": 5, "tuned_grade": 3, "original_tokens": 660, "tuned_tokens": 632, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 32, "original_grade": 5, "tuned_grade": 5, "original_tokens": 327, "tuned_tokens": 505, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 33, "original_grade": 5, "tuned_grade": 5, "original_tokens": 633, "tuned_tokens": 603, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 34, "original_grade": 5, "tuned_grade": 5, "original_tokens": 248, "tuned_tokens": 447, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 35, "original_grade": 4, "tuned_grade": 5, "original_tokens": 528, "tuned_tokens": 619, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 36, "original_grade": 4, "tuned_grade": 1, "original_tokens": 865, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 4}
+{"question": 37, "original_grade": 5, "tuned_grade": 5, "original_tokens": 943, "tuned_tokens": 964, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 38, "original_grade": 3, "tuned_grade": 3, "original_tokens": 335, "tuned_tokens": 343, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 39, "original_grade": 5, "tuned_grade": 5, "original_tokens": 699, "tuned_tokens": 866, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 40, "original_grade": 5, "tuned_grade": 5, "original_tokens": 197, "tuned_tokens": 260, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 41, "original_grade": 5, "tuned_grade": 3, "original_tokens": 620, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 5}
+{"question": 42, "original_grade": 4, "tuned_grade": 5, "original_tokens": 960, "tuned_tokens": 755, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 43, "original_grade": 1, "tuned_grade": 1, "original_tokens": 255, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 1}
+{"question": 44, "original_grade": 5, "tuned_grade": 5, "original_tokens": 393, "tuned_tokens": 639, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 45, "original_grade": 5, "tuned_grade": 5, "original_tokens": 762, "tuned_tokens": 774, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 46, "original_grade": 5, "tuned_grade": 5, "original_tokens": 806, "tuned_tokens": 1024, "original_cut_off": false, "tuned_cut_off": true, "tuned_grade_with_8192_tokens": 5}
+{"question": 47, "original_grade": 5, "tuned_grade": 5, "original_tokens": 453, "tuned_tokens": 867, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 48, "original_grade": 4, "tuned_grade": 5, "original_tokens": 631, "tuned_tokens": 723, "original_cut_off": false, "tuned_cut_off": false}
+{"question": 49, "original_grade": 5, "tuned_grade": 4, "original_tokens": 328, "tuned_tokens": 294, "original_cut_off": false, "tuned_cut_off": false}
