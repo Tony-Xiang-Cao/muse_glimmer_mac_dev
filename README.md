@@ -128,8 +128,9 @@ we needed the laptop.
 
 ```bash
 ./glimmer finetune prepare --input my_data.jsonl --out data/my_long -n 0 --max-tokens 8192
-./glimmer finetune train -c finetune/long_context.yaml --background     # put your folders and steps in it first
-./glimmer finetune pause                                                # gives back 17 GB; `resume` carries on
+# put your folders and the number of steps into finetune/long_context.yaml, then:
+./glimmer finetune train -c finetune/long_context.yaml --background
+./glimmer finetune pause      # gives back 17 GB; `resume` carries on
 ```
 
 **[How to fine-tune a 30B model on a 24 GB MacBook (PDF)](docs/long-context-study/report.pdf)** shows where the memory
