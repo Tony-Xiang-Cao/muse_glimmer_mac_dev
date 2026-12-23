@@ -11,13 +11,17 @@ Parquet file, one example per row, in any of these shapes:
 
 Reasoning: if an answer starts with <think>...</think> (or <reasoning>...</reasoning>), as in DeepSeek-R1-style
 datasets, the reasoning goes into Glimmer's private reasoning channel (`reasoning_content`) and any <answer> tags
-are removed, so the model learns to think first and then answer. Prompts that mention those tags are reworded
-("your private reasoning", "your final reply"), since Glimmer has no such tags.
+are removed, so the model learns to think first and then answer. A second plan in the middle of an answer is cut out.
+Prompts that mention those tags are reworded ("your private reasoning", "your final reply"), since Glimmer has no
+such tags.
 
 Examples longer than --max-tokens (after the chat template is applied) are dropped instead of being silently
 truncated during training. With --trim-context, an over-long Alpaca-style `input` of 2,000 characters or more (say,
 the story so far in a continuation task) is shortened instead: its first paragraph and its end are kept, and the
 middle is cut.
+
+Some datasets hold one text in several rows: a story, then longer versions of it. Rows that share a passage go to the
+same side of the train/validation/test split, so the held-out examples are texts the model has never seen.
 
   .venv/bin/python finetune/prepare_data.py                         # Dolly, 1k examples
   .venv/bin/python finetune/prepare_data.py --input my.jsonl --out data/my_sft
@@ -32,21 +36,32 @@ import random
 import re
 import sys
 import urllib.request
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOLLY_URL = "https://huggingface.co/datasets/databricks/databricks-dolly-15k/resolve/main/databricks-dolly-15k.jsonl"
 THINK = re.compile(r"^\s*<(think|reasoning)>(.*?)</\1>\s*", re.S)
+LATER_THINK = re.compile(r"(?:\s*<(think|reasoning)>.*?</\1>\s*)+", re.S)
+leftovers = collections.Counter()
 
 
 def split_reasoning(text: str):
-    """'<think>plan</think><answer>story</answer>' -> ('plan', 'story'); text without tags -> (None, text)."""
+    """'<think>plan</think><answer>story</answer>' -> ('plan', 'story'); text without tags -> (None, text).
+
+    Some answers were written in rounds, and the plan for each later round was left in the middle of the story. Those
+    plans are cut out: trained on them, the model starts planning again halfway through its reply. An answer whose
+    tags don't pair up comes back empty, and the example isn't used."""
     m = THINK.match(text or "")
     if not m:
         return None, text
-    answer = text[m.end():]
-    answer = re.sub(r"^\s*<answer>\s*", "", answer)
-    answer = re.sub(r"\s*</answer>\s*$", "", answer)
-    return m.group(2).strip(), answer.strip()
+    answer, n_plans = LATER_THINK.subn("\n\n", text[m.end():])
+    answer = re.sub(r"\s*</?answer>\s*", "\n\n", answer).strip()
+    if re.search(r"</?(think|reasoning)>", answer):
+        leftovers["unusable"] += 1
+        answer = ""
+    elif n_plans:
+        leftovers["cleaned"] += 1
+    return m.group(2).strip(), answer
 
 
 def reword_tags(prompt: str) -> str:
@@ -64,6 +79,8 @@ def to_example(rec: dict):
         last = msgs[-1]
         reasoning, answer = split_reasoning(last["content"])
         if reasoning:
+            if not answer:
+                return None
             last.update(content=answer, reasoning_content=reasoning)
         for m in msgs[:-1]:
             if m["role"] == "user":
@@ -148,6 +165,70 @@ def field_filter(specs: list[str]):
     return out
 
 
+RUN, PASSAGE = 13, 150        # texts are compared in runs of 13 words; this many shared runs make a shared passage
+BOILERPLATE = 20              # a run found in more examples than this is instruction wording, not a text
+
+
+def text_groups(examples: list[list[dict]], max_runs: int = 4_000_000) -> list[int]:
+    """A group number per example (a list of messages); examples that share a passage get the same number.
+
+    Two examples share a passage when they have PASSAGE runs in common, or half of the shorter one's. Large datasets
+    are compared on a fixed sample of their runs, about `max_runs` of them, to keep the memory small."""
+    import numpy as np
+    word = re.compile(r"\w+")
+
+    def runs(msgs):
+        text = "\n".join(f"{m.get('reasoning_content') or ''}\n{m.get('content') or ''}" for m in msgs).lower()
+        w = np.fromiter((zlib.crc32(x.encode()) for x in word.findall(text)), np.uint64)
+        n = max(len(w) - RUN + 1, 0)
+        h = np.zeros(n, np.uint64)
+        for k in range(RUN):
+            h = h * np.uint64(1_000_003) + w[k:k + n]
+        return np.unique(h * np.uint64(0x9E3779B97F4A7C15))      # spreads similar values over the whole range
+
+    size = sum(len(m.get("content") or "") + len(m.get("reasoning_content") or "") for ex in examples for m in ex)
+    sample = max(1, round(size / 6 / max_runs))                  # about 6 characters per word, spaces included
+    keep = np.uint64(2**64 // sample - 1)
+    found = [h[h <= keep] for h in map(runs, examples)]
+    count = np.array([len(h) for h in found])
+    h, who = np.concatenate(found), np.repeat(np.arange(len(examples), dtype=np.int32), count)
+    order = np.argsort(h, kind="stable")                         # equal runs side by side, their examples in order
+    h, who = h[order], who[order]
+    starts = np.flatnonzero(np.r_[True, h[1:] != h[:-1]]) if len(h) else np.zeros(0, int)
+    times = np.repeat(np.diff(np.r_[starts, len(h)]), np.diff(np.r_[starts, len(h)]))
+    link = np.flatnonzero((h[1:] == h[:-1]) & (times[1:] <= BOILERPLATE))
+    pairs, shared = np.unique(np.c_[who[link], who[link + 1]], axis=0, return_counts=True)
+
+    parent = list(range(len(examples)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for (i, j), n in zip(pairs.tolist(), shared.tolist()):
+        if n >= max(1, min(PASSAGE / sample, min(count[i], count[j]) / 2)):
+            parent[root(j)] = root(i)
+    return [root(i) for i in range(len(examples))]
+
+
+def split_groups(groups: list[int], n_valid: int, n_test: int) -> dict[str, list[int]]:
+    """Example numbers for each split, with every group on one side.
+
+    Validation fills first, then test, in the order given, so data without shared texts splits just as it would row
+    by row. A group too big for the room that is left goes to training."""
+    size, room, side = collections.Counter(groups), {"valid": n_valid, "test": n_test}, {}
+    out = {"valid": [], "test": [], "train": []}
+    for i, g in enumerate(groups):
+        if g not in side:
+            side[g] = next((name for name in room if size[g] <= room[name]), "train")
+            if side[g] in room:
+                room[side[g]] -= size[g]
+        out[side[g]].append(i)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--input", help="your own JSONL or Parquet file (default: Dolly-15k sample)")
@@ -166,7 +247,7 @@ def main():
     a = ap.parse_args()
     limit = a.num_examples or float("inf")
 
-    groups = {}
+    kinds = {}
     if a.input:
         raw = load_rows(a.input)
         only, exclude = field_filter(a.only), field_filter(a.exclude)
@@ -177,11 +258,14 @@ def main():
             ex = to_example(r)
             if ex:
                 examples.append(ex)
-                groups[id(ex)] = str(r.get("type", "all"))
+                kinds[id(ex)] = str(r.get("type", "all"))
         n_reasoning = sum(1 for ex in examples if ex.get("reasoning") or any(
             m.get("reasoning_content") for m in ex.get("messages", [])))
         print(f"read {len(raw)} rows from {a.input}; {len(rows)} after filters; {len(examples)} usable, "
               f"{n_reasoning} with reasoning")
+        if leftovers:
+            print(f"{leftovers['cleaned']} answers had another plan in the middle, which was cut out; "
+                  f"{leftovers['unusable']} with <think> tags that don't pair up were left out")
         pool = examples
     else:
         items = load_dolly(os.path.join(ROOT, "data", "raw"))
@@ -223,7 +307,7 @@ def main():
     for ex in pool:
         if len(kept) >= limit:
             break
-        group = groups.get(id(ex), "all")
+        group = kinds.get(id(ex), "all")
         msgs = messages_of(ex)
         n = n_tokens(msgs)
         if n > a.max_tokens and a.trim_context and tok is not None and len(ex.get("body") or "") >= 2000:
@@ -241,7 +325,13 @@ def main():
 
     n_valid = max(1, int(len(kept) * a.valid_frac))
     n_test = max(1, int(len(kept) * a.test_frac))
-    splits = {"valid": kept[:n_valid], "test": kept[n_valid:n_valid + n_test], "train": kept[n_valid + n_test:]}
+    groups = text_groups([r["messages"] for r in kept])
+    parts = split_groups(groups, n_valid, n_test)
+    if not all(parts.values()):
+        print("Almost all of these examples share text with each other, so they are split row by row: expect the "
+              "validation loss to look better than the model is.")
+        parts = split_groups(list(range(len(kept))), n_valid, n_test)
+    splits = {name: [kept[i] for i in rows] for name, rows in parts.items()}
     os.makedirs(a.out, exist_ok=True)
     for name, recs in splits.items():
         with open(os.path.join(a.out, f"{name}.jsonl"), "w", encoding="utf-8") as f:
@@ -251,6 +341,10 @@ def main():
     dropped = sum(s["dropped"] for s in stats.values())
     print(f"wrote {a.out}: train={len(splits['train'])} valid={len(splits['valid'])} test={len(splits['test'])} "
           f"(dropped {dropped} longer than {a.max_tokens} tokens)")
+    several = [n for n in collections.Counter(groups).values() if n > 1]
+    if several:
+        print(f"{sum(several)} examples share a passage with another one: {len(several)} groups, the largest of "
+              f"{max(several)}, each kept on one side of the split")
     if len(stats) > 1:
         for g, s in sorted(stats.items(), key=lambda kv: -sum(kv[1].values())):
             print(f"  {g:14} kept {s['kept']:5} (of which trimmed {s['trimmed']:4})  dropped {s['dropped']:4}")
