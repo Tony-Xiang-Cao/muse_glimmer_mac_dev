@@ -131,6 +131,12 @@ def looping(text: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ engine
+# MLX keeps memory it has finished with, to reuse it. With several long replies in progress that pool passed 2 GB, enough
+# to take a 24 GB Mac to its limit, so here the server hands it back. It doesn't need the app's 2 GB of cached prompts
+# either: no prompt comes twice.
+SERVER = "import mlx.core as mx; mx.set_cache_limit(256 << 20); from mlx_lm.server import main; main()"
+
+
 class Engine:
     """mlx_lm.server on a spare port, with or without an adapter; stopped on exit."""
 
@@ -139,8 +145,9 @@ class Engine:
         self.proc = None
 
     def __enter__(self):
-        cmd = engines.command(engines.PROFILES["mlx"], PORT, self.adapter)
-        cmd += ["--decode-concurrency", "8", "--prompt-concurrency", "4"]
+        options = engines.command(engines.PROFILES["mlx"], PORT, self.adapter)[1:]
+        cmd = [str(paths.PYTHON), "-c", SERVER, *options, "--decode-concurrency", "8", "--prompt-concurrency", "4",
+               "--prompt-cache-size", "1", "--prompt-cache-bytes", str(128 << 20)]
         log = open(paths.LOGS / "eval-engine.log", "w")
         self.proc = subprocess.Popen(cmd, cwd=paths.ROOT, env=engines.engine_env(), stdout=log, stderr=subprocess.STDOUT)
         t0 = time.time()
